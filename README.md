@@ -23,7 +23,7 @@ make test-health
 - [学习索引](实验程序/README_学习索引.md) 记录早期文件 I/O 练习和 OTA1 的 20 字节包头。索引中的三字节示例和 ARM_CC 参数已过时。
 - [状态读写](实验程序/boot_state.c) 使用四字节 ASCII 状态。例子 `BA2\n` 表示 B 已确认、A 待试启动、剩余两次，末尾为一个换行符。`B-0\n` 表示没有待试启动槽。
 - [健康检查](实验程序/health_check.c) 与 [启动脚本](实验程序/S99ota-health) 用于板端启动确认。
-- [板端实验](boot%20程序/) 包含 U-Boot 命令稿 boot_slect.sh、历史镜像 ota_boot.scr 和从镜像提取的 ota_boot.cmd。命令稿与镜像内容不同。boot_slect.sh 使用 U-Boot 命令，不能用 Bash 执行。
+- [板端实验](boot%20程序/) 包含 ARM 上板练习 hello_arm.c 和 Ubuntu 工程中的 U-Boot 源码 ota_boot.cmd 与镜像 ota_boot.scr。镜像内脚本与 .cmd 逐字节一致。boot_slect.sh 仅保留为早期草稿。boot_slect.sh 使用 U-Boot 命令，不能用 Bash 执行。
 
 ## 实验边界
 
