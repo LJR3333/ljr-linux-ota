@@ -1,0 +1,7 @@
+# 编译产物分别进入 build/host 和 build/target，不提交到 Git。
+build/
+
+# 手工实验时可能生成的升级包和模拟槽文件。
+*.ota
+*.img
+boot_state.txt

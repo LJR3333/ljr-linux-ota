@@ -1,0 +1,9 @@
+*.si4project/
+*.zip
+*.ext4
+*.img
+*.ota
+build/
+.env*
+*.pem
+*.key

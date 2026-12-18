@@ -1,0 +1,106 @@
+#!/bin/sh
+# i.MX6ULL：A=p2，B=p1，启动状态始终存放在 p2 根目录。
+# start 由 rcS 调用；check 只预览；stop 无需停止后台服务。
+health=/root/ota-lab/health_check
+mp=/mnt/ota-state
+device=/dev/mmcblk1p2
+info=/proc/self/mountinfo
+log=/run/ota-health.log
+owned=0
+
+fail() {
+    echo "OTA: $*" >&2
+    exit 1
+}
+
+# 第 3 列是设备号，第 4 列是分区内的根，第 5 列是挂载点。
+# 拒绝子目录绑定挂载、重叠挂载、错误分区和只读挂载。
+mount_device() {
+    awk -v path="$1" '
+        $5 == path {
+            count++
+            dev = $3
+            if ($4 != "/" || $6 !~ /(^|,)rw(,|$)/) bad = 1
+        }
+        END {
+            if (bad || count > 1) exit 1
+            print (count ? dev : "none")
+        }
+    ' "$info"
+}
+
+cleanup() {
+    rc=$?
+    trap - EXIT HUP INT TERM
+    # 只卸载本次创建的挂载，不能卸载别人已经挂好的分区。
+    if [ "$owned" = 1 ]; then
+        if [ "$(mount_device "$mp")" = "$p2" ] && umount "$mp"; then
+            echo "已卸载临时挂载的 p2"
+        else
+            echo "清理挂载失败，请检查 $mp" >&2
+            rc=1
+        fi
+    fi
+    echo "OTA health exit=$rc"
+    exit "$rc"
+}
+
+case "$1" in
+    stop) exit 0 ;;
+    check) echo "只读预览，不挂载、不运行健康检查" ;;
+    start)
+        # 防止开机检查与手动执行脚本同时写入状态文件。
+        exec 9>/run/ota-health.lock || exit 1
+        flock -n 9 || fail "已有检查在运行或无法加锁"
+        echo "OTA health: $log"
+        exec >>"$log" 2>&1
+        trap cleanup EXIT
+        trap 'exit 1' HUP INT TERM
+        echo "---- $(date) ----"
+        ;;
+    *) echo "用法: $0 {start|check|stop}" >&2; exit 2 ;;
+esac
+
+[ -x "$health" ] || fail "找不到可执行程序 $health"
+p1=$(cat /sys/class/block/mmcblk1p1/dev) || fail "无法读取 p1 设备号"
+p2=$(cat /sys/class/block/mmcblk1p2/dev) || fail "无法读取 p2 设备号"
+root=$(mount_device /) || fail "根分区挂载异常或只读"
+
+if [ "$root" = "$p2" ]; then
+    echo "A 槽：p2 已是根分区"
+    state=/ota-tries-test.txt
+elif [ "$root" = "$p1" ]; then
+    echo "B 槽：需要通过 $mp 访问 p2"
+    state=$mp/ota-tries-test.txt
+    [ ! -L "$mp" ] || fail "挂载点不能是软链接"
+    current=$(mount_device "$mp") || fail "挂载点只读或异常"
+    if [ "$current" = none ]; then
+        # p2 若已挂在其他位置，不能再由本脚本重复挂载。
+        awk -v dev="$p2" '$3 == dev {exit 1}' "$info" ||
+            fail "p2 已挂载在其他位置或无法检查挂载表"
+        echo "需将 $device 挂载到 $mp (ext4,rw)"
+        if [ "$1" = check ]; then
+            echo "挂载后才能检查 $state"
+            exit 0
+        fi
+        mkdir -p "$mp" || fail "创建挂载目录失败"
+        mount -t ext4 -o rw "$device" "$mp" || fail "挂载 p2 失败"
+        owned=1
+        [ "$(mount_device "$mp")" = "$p2" ] || fail "挂载后校验失败"
+    elif [ "$current" = "$p2" ]; then
+        echo "复用已挂载的 p2，退出时保留"
+    else
+        fail "$mp 挂载了错误设备 $current"
+    fi
+else
+    fail "未知根分区 $root"
+fi
+
+[ -f "$state" ] && [ ! -L "$state" ] || fail "状态文件缺失或异常：$state"
+echo "状态文件 $state"
+[ "$1" = check ] && exit 0
+
+# C 程序负责校验状态、检查根分区和存储、确认试启动。
+# 暂未指定关键业务进程。失败时不改重试次数，不主动重启。
+"$health"
+exit $?
